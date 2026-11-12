@@ -1,0 +1,14 @@
+# JANGAN upload data pribadi: database (API key, token, akun sosmed), hasil video, cache
+data/*
+!data/fonts/
+data/fonts/*.tmp
+node_modules/
+.claude/
+*.log
+*.db
+*.db-shm
+*.db-wal
+.env
+.env.*
+Thumbs.db
+.DS_Store

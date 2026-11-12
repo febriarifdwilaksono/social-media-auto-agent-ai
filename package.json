@@ -1,0 +1,18 @@
+{
+  "name": "social-media-auto-agent-ai",
+  "version": "1.0.0",
+  "description": "Social Media Auto Agent Ai — mesin konten sosmed multi-agen, local-first",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning server/index.js"
+  },
+  "engines": {
+    "node": ">=22.5"
+  },
+  "dependencies": {
+    "@huggingface/transformers": "^3.8.1",
+    "mammoth": "^1.11.0",
+    "unpdf": "^1.4.0"
+  }
+}

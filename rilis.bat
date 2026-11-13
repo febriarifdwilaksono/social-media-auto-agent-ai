@@ -14,8 +14,8 @@ call npm version %BUMP% --no-git-tag-version >nul
 for /f "usebackq delims=" %%v in (`node -p "require('./package.json').version"`) do set VER=%%v
 git add -A
 git commit -m "v%VER%: %MSG%"
-git tag v%VER%
-git push origin HEAD --follow-tags
+git tag -a v%VER% -m "v%VER%: %MSG%"
+git push origin HEAD && git push origin v%VER%
 if errorlevel 1 (
   echo.
   echo  GAGAL push ke GitHub. Cek koneksi internet / login GitHub, lalu jalankan rilis.bat lagi.

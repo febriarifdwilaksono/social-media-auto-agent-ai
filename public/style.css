@@ -256,3 +256,4 @@ input[type=color] { height: 38px; padding: 3px; cursor: pointer; }
 .classic summary { cursor: pointer; color: var(--muted); font-weight: 600; }
 @media (max-width: 760px) { .tg-head { flex-direction: column; align-items: stretch; } .tg-tools { flex: 1 1 auto; } .tgrid { grid-template-columns: repeat(2, 1fr); } .sgrid { grid-template-columns: repeat(2, 1fr); } }
 .updbanner { background: linear-gradient(90deg, rgba(245,181,55,.18), rgba(245,181,55,.06)); border-bottom: 1px solid rgba(245,181,55,.4); padding: 8px 18px; display: flex; gap: 12px; align-items: center; font-size: 13px; }
+.ptable { width: 100%; border-collapse: collapse; margin: 6px 0 8px; } .ptable th, .ptable td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); font-size: 13px; } .ptable th { color: var(--muted); font-weight: 600; } .ptable input { max-width: 230px; }

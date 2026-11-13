@@ -80,7 +80,8 @@ async function process(r) {
   cfg.stage_now = stage;
   if (runEng.take_mode) cfg.take = runEng.take_mode;
   // Take dengan Video AI tidak menunggu tangan manusia (mode manual dianggap "AI + cek kamu")
-  const mode = stage === "take" && ["ai_video", "avatar"].includes(cfg.take) && (cfg.modes.take || "manual") === "manual" ? "hybrid" : cfg.modes[stage] || "hybrid";
+  // Upload mode manual = mesin tetap menyusun jadwal per akun, tapi TIDAK tayang sebelum kamu cek & setujui (jam bisa diubah)
+  const mode = (stage === "take" && ["ai_video", "avatar"].includes(cfg.take) && (cfg.modes.take || "manual") === "manual") || (stage === "upload" && (cfg.modes.upload || "manual") === "manual") ? "hybrid" : cfg.modes[stage] || "hybrid";
   if (mode === "manual" && !r.force_ai) {
     touch(r.id, { status: "waiting", note: `Menunggu kamu mengisi tahap "${stageName(stage)}" secara manual` });
     if (cfg.notify.waiting) notify(`⏸ [${p.name}] "${r.topic || "#" + r.id}" menunggu input manual: ${stageName(stage)}.`, p);

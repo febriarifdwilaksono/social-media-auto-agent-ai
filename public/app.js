@@ -770,6 +770,9 @@ async function openRun(id) {
   $("#rManual") && ($("#rManual").onclick = () => manualForm(r, viewStage, latest));
   $("#rRegen") && ($("#rRegen").onclick = () => regenForm(r, viewStage));
   if (["take", "editing"].includes(viewStage)) subtitleRefCard(r, viewStage);
+  const ptimes = document.querySelectorAll("#rOut [data-ptime]");
+  ptimes.forEach((i) => (i.onchange = guard(async () => { await post(`/api/posts/${i.dataset.ptime}`, { action: "time", at: i.value }); toast("Jadwal diubah"); })));
+  if (ptimes.length) api(`/api/projects/${r.project_id}/posts`).then((rows) => { const m = new Map(rows.map((x) => [String(x.id), x])); ptimes.forEach((i) => { const x = m.get(i.dataset.ptime); if (x && document.activeElement !== i) i.value = x.scheduled_at.slice(0, 16); }); }).catch(() => {});
   if (viewStage === "take" && latest && !latest.content?.ai_video) videoPathCard(r, latest.content);
   $("#rAI") && ($("#rAI").onclick = guard(async () => { await post(`/api/runs/${id}/action`, { action: "ai" }); toast("Dimasukkan ke antrean AI"); openRun(id); }));
   document.querySelectorAll("[data-act]").forEach((b) => b.onclick = guard(async () => { await post(`/api/runs/${id}/action`, { action: b.dataset.act }); openRun(id); }));
@@ -923,7 +926,15 @@ function renderOutput(stage, c) {
   if (stage === "seo") return `${c.kata_kunci?.length ? `<div class="small muted">Kata kunci: ${esc(c.kata_kunci.join(", "))}</div>` : ""}
       ${Object.entries(c.platform || {}).map(([pl, v]) => `<h3>${esc(pl)}</h3>${v.judul ? `<div><b>${esc(v.judul)}</b></div>` : ""}<div class="out">${esc(v.caption)}</div><div class="small" style="color:var(--blue)">${esc((v.hashtag || []).join(" "))}</div>`).join("")}
       ${c.pinned_comment ? `<h3>Pinned comment</h3><div>${esc(c.pinned_comment)}</div>` : ""}${c.jam_posting_saran ? `<p class="small muted">Saran jam posting: ${esc(c.jam_posting_saran)}</p>` : ""}`;
-  if (stage === "upload") return `<ul>${(c.links || []).map((l) => `<li><a href="${esc(l)}" target="_blank">${esc(l)}</a></li>`).join("")}</ul>`;
+  if (stage === "upload") {
+    const plat = { youtube: "YouTube", instagram: "Instagram", facebook: "Facebook", tiktok: "TikTok" };
+    const posts = c.posts || [];
+    return (posts.length ? `<table class="ptable"><tr><th>Platform</th><th>Akun</th><th>Jadwal tayang</th><th>Status</th></tr>${posts.map((p) => `<tr><td><b>${esc(plat[p.platform] || p.platform)}</b></td><td>${esc(p.akun || "")}</td>
+        <td><input type="datetime-local" data-ptime="${p.id}" value="${esc(String(p.jadwal || "").replace(" ", "T"))}"></td><td><span class="status ${p.status === "approval" ? "s-wait" : "s-done"}">${p.status === "approval" ? "menunggu disetujui" : "masuk antrean"}</span></td></tr>`).join("")}</table>
+        <p class="small muted">${esc(c.catatan || "")} Ubah jam di kolom jadwal kalau perlu, lalu klik <b>Setujui</b> supaya masuk antrean tayang. Semua jadwal juga bisa diatur di tab <b>Jadwal Tayang</b>.</p>` : "") +
+      ((c.links || []).length ? `<ul>${c.links.map((l) => `<li>${/^https?:/.test(l) ? `<a href="${esc(l)}" target="_blank">${esc(l)}</a>` : esc(l)}</li>`).join("")}</ul>` : "") ||
+      `<p class="muted">Belum ada jadwal. Klik <b>Generate ulang</b> supaya mesin menyusun jadwal untuk tiap akun yang tersambung.</p>`;
+  }
   return `<pre class="out">${esc(JSON.stringify(c, null, 2))}</pre>`;
 }
 

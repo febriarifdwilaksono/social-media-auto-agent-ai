@@ -210,17 +210,21 @@ export function startEngine() {
 export const workingCount = () => working.size;
 
 // Ganti path video rekaman (mis. salah tempel path) tanpa mengulang dari awal → editing dijalankan ulang
-export function changeTakeVideo(runId, p) {
-
+export function changeTakeVideo(runId, p, audio) {
   const raw = String(p || "").trim().replace(/^["']|["']$/g, "");
+  const au = String(audio || "").trim().replace(/^["']|["']$/g, "");
   if (!raw) throw new Error("Isi path video");
   if (!fs.existsSync(raw)) throw new Error(`File / folder tidak ditemukan: ${raw}`);
+  if (au && !fs.existsSync(au)) throw new Error(`File audio VO tidak ditemukan: ${au}`);
   let vp = raw, srt = "";
   if (fs.statSync(raw).isDirectory()) {
     const files = fs.readdirSync(raw);
-    const v = files.filter((f) => /.(mp4|mov|mkv|m4v|webm)$/i.test(f)).map((f) => path.join(raw, f)).sort((a, b) => fs.statSync(b).size - fs.statSync(a).size)[0];
-    if (!v) throw new Error(`Folder tidak berisi file video (.mp4/.mov): ${raw}`);
-    vp = v; const s = files.find((f) => /.srt$/i.test(f)); if (s) srt = path.join(raw, s);
+    const vids = files.filter((f) => /\.(mp4|mov|mkv|m4v|webm)$/i.test(f));
+    if (!vids.length) throw new Error(`Folder tidak berisi file video (.mp4/.mov): ${raw}`);
+    const hasAudio = au || files.some((f) => /\.(mp3|wav|m4a|aac|flac|ogg|opus)$/i.test(f));
+    // konten VO: folder = kumpulan klip footage (semua dipakai). Tanpa VO: ambil video terbesar.
+    if (!hasAudio) vp = vids.map((f) => path.join(raw, f)).sort((a, b) => fs.statSync(b).size - fs.statSync(a).size)[0];
+    const s = files.find((f) => /\.srt$/i.test(f)); if (s) srt = path.join(raw, s);
   }
   if (srt && !(get("SELECT subtitle_ref FROM runs WHERE id=?", runId)?.subtitle_ref || "").trim()) { run("UPDATE runs SET subtitle_ref=? WHERE id=?", fs.readFileSync(srt, "utf8"), runId); log(get("SELECT project_id FROM runs WHERE id=?", runId).project_id, runId, "info", `SRT di folder dipakai sebagai subtitle acuan: ${srt}`); }
   if (!fs.existsSync(vp)) throw new Error(`File tidak ditemukan: ${vp} — cek lagi path-nya (klik kanan file → Copy as path)`);
@@ -228,8 +232,9 @@ export function changeTakeVideo(runId, p) {
   const o = latestOutput(runId, "take");
   if (!o) throw new Error("Tahap take belum punya hasil");
   const c = JSON.parse(o.content); const old = c.video_path; c.video_path = vp;
+  if (au) c.audio_path = au; else delete c.audio_path;
   run("UPDATE outputs SET content=? WHERE id=?", JSON.stringify(c), o.id);
-  log(r.project_id, runId, "info", `Path video diganti: ${old || "-"} → ${vp}`);
+  log(r.project_id, runId, "info", `Path video diganti: ${old || "-"} → ${vp}${au ? ` · audio VO: ${au}` : ""}`);
   const order = STAGES.map((s) => s.id ?? s);
   if (order.indexOf(r.stage) > order.indexOf("take")) {
     if (r.stage === "editing" && r.status !== "done") touch(runId, { status: "queued", note: "Path video diganti — editing diulang" });

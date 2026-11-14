@@ -1,5 +1,6 @@
 // Agen 5 · Distributor: upload via API resmi + antrean tayang + Smart Timing.
 import fs from "node:fs";
+import { spawn } from "node:child_process";
 import { db, all, get, run, getSettings, log } from "./db.js";
 import { freshAuth } from "./oauth.js";
 import { mergeConfig } from "./stages.js";
@@ -154,6 +155,20 @@ async function uploadTikTok(post, auth) {
 
 const UPLOADERS = { youtube: uploadYouTube, instagram: uploadInstagram, facebook: uploadFacebook, tiktok: uploadTikTok };
 
+// Instagram/Facebook menolak video ber-bitrate tinggi (>25 Mbps, "ProcessingFailedError"), file besar juga lambat diupload.
+// Kalau bitrate > 16 Mbps → buat salinan siap-posting ±10 Mbps (file asli tidak diubah), disimpan di sebelahnya.
+async function postReady(file, log = () => {}) {
+  const st = fs.statSync(file);
+  const dur = await new Promise((res) => { const p = spawn(getSettings().ffmpeg || "ffmpeg", ["-hide_banner", "-i", file], { windowsHide: true }); let e = ""; p.stderr.on("data", (d) => (e += d)); p.on("close", () => { const m = e.match(/Duration: (\d+):(\d+):([\d.]+)/); res(m ? +m[1] * 3600 + +m[2] * 60 + +m[3] : 0); }); });
+  const mbps = dur ? (st.size * 8) / dur / 1e6 : 0;
+  if (!dur || mbps <= 16) return file;
+  const out = file.replace(/\.mp4$/i, "") + "_post.mp4";
+  if (fs.existsSync(out) && fs.statSync(out).mtimeMs > st.mtimeMs) return out;
+  log(`Video ${mbps.toFixed(0)} Mbps terlalu berat untuk platform — membuat salinan siap-posting ±10 Mbps…`);
+  await new Promise((res, rej) => { const p = spawn(getSettings().ffmpeg || "ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-i", file, "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-maxrate", "10M", "-bufsize", "20M", "-pix_fmt", "yuv420p", "-profile:v", "high", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart", out], { windowsHide: true }); let e = ""; p.stderr.on("data", (d) => (e += d)); p.on("close", (c) => (c ? rej(new Error("Gagal mengecilkan video: " + e.slice(-300))) : res())); });
+  return out;
+}
+
 export async function publishPost(id) {
   const post = get("SELECT * FROM posts WHERE id=?", id);
   const acc = get("SELECT * FROM accounts WHERE id=?", post.account_id);
@@ -162,6 +177,7 @@ export async function publishPost(id) {
   try {
     if (!acc) throw new Error("Akun sudah dihapus");
     if (!fs.existsSync(post.video)) throw new Error(`Video tidak ditemukan: ${post.video}`);
+    post.video = await postReady(post.video, (m) => log(post.project_id, post.run_id, "info", m));
     const auth = await freshAuth(acc);
     log(post.project_id, post.run_id, "info", `Upload ${post.platform} @${acc.handle}…`);
     const res = await UPLOADERS[post.platform](post, auth);
@@ -170,7 +186,14 @@ export async function publishPost(id) {
     notify(`📤 [${proj?.name}] Terposting di ${post.platform} @${acc.handle}: ${res.url || res.remote_id}${res.note || ""}`, proj);
   } catch (e) {
     const p2 = get("SELECT attempts FROM posts WHERE id=?", id);
-    const authErr = /401|invalid authentication|invalid_token|access_token_invalid|OAuthException|session has expired|Error validating access token/i.test(e.message);
+    // terjemahkan error Meta yang membingungkan jadi langkah yang jelas
+    const igProc = post.platform === "instagram" && /ProcessingFailedError|2207076|Media upload has failed/i.test(e.message);
+    if (igProc && p2.attempts >= 3) e.message = `Server Instagram menolak memproses video ini (ProcessingFailedError). Akun & izin sudah benar — Instagram sering menolak Reels lewat API untuk video panjang (±30 dtk ke atas) pada akun/aplikasi tertentu. Solusi: upload video ini manual dari HP (file: ${post.video}), atau buat versi ≤ 30 detik khusus Instagram, lalu klik Coba lagi.`;
+    const metaBlocked = /API access blocked|5258005/i.test(e.message);
+    const metaPerm = /permission\(s\) must be granted|pages_read_engagement|pages_manage_posts|instagram_content_publish/i.test(e.message);
+    if (metaBlocked) e.message = `Aplikasi Meta Developer kamu sedang DIBLOKIR/dibatasi oleh Meta, jadi semua akses API Instagram & Facebook ditolak. Buka developers.facebook.com → My Apps → aplikasimu → cek peringatan di Dasbor (Data Use Checkup / verifikasi / pelanggaran) lalu selesaikan, atau buat aplikasi baru dan isi ulang App ID & secret di Pengaturan. Setelah itu Hubungkan ulang akun.`;
+    else if (metaPerm) e.message = `Izin akun ${post.platform} belum lengkap. Di developers.facebook.com → aplikasimu → Facebook Login for Business → Konfigurasi, centang izin: pages_show_list, pages_read_engagement, pages_manage_posts, business_management${post.platform === "instagram" ? ", instagram_basic, instagram_content_publish" : ""}. Lalu di tab Akun Sosmed klik "Hubungkan ulang" dan centang SEMUA halaman & akun Instagram saat diminta.`;
+    const authErr = !metaBlocked && !metaPerm && /\b401\b|invalid authentication|invalid_token|access_token_invalid|OAuthException|session has expired|Error validating access token/i.test(e.message);
     if (authErr) e.message = `Login akun kedaluwarsa/tidak valid — buka tab Akun Sosmed lalu klik "Hubungkan ulang". (${e.message.slice(0, 200)})`;
     const retry = p2.attempts < 3 && !authErr && !/belum dihubungkan|tidak ditemukan|dihapus|unaudited|permission|izin/i.test(e.message);
     const later = localISO(new Date(Date.now() + p2.attempts * 10 * 60_000));

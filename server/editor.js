@@ -47,7 +47,10 @@ function vEnc(q) {
   if (GPU_ENC === null) {
     try { const r = require_spawnSync(ffmpeg(), ["-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "color=s=256x256:d=0.2", "-c:v", "h264_amf", "-f", "null", "-"]); GPU_ENC = r.status === 0 && getSettings().gpu_encode !== "false"; } catch { GPU_ENC = false; }
   }
-  return GPU_ENC ? ["-c:v", "h264_amf", "-quality", "quality", "-rc", "cqp", "-qp_i", String(q), "-qp_p", String(q + 2), "-qp_b", String(q + 4)] : ["-c:v", "libx264", "-preset", "medium", "-crf", String(q)];
+  // GPU AMD: bitrate dibatasi (VBR) — mode CQP tanpa batas bikin file 500 MB+/menit, berat diputar & ditolak platform.
+  // Tahap antara (q ≤ 14) dijaga lebih tinggi supaya tidak turun kualitas; hasil akhir ±12 Mbps (standar 1080x1920 sosmed).
+  const [b, mx] = q <= 14 ? ["30M", "45M"] : ["12M", "18M"];
+  return GPU_ENC ? ["-c:v", "h264_amf", "-quality", "quality", "-rc", "vbr_peak", "-b:v", b, "-maxrate", mx, "-bufsize", mx] : ["-c:v", "libx264", "-preset", "medium", "-crf", String(q), "-maxrate", mx, "-bufsize", mx];
 }
 
 // Grading Moody (sama dengan scripts/moody_grade_vf.txt Jurnal Ebi)
@@ -264,6 +267,34 @@ async function finishLoudness(input, output) {
 
 // ---------- utama ----------
 // Path boleh folder: ambil video terbesar di dalamnya
+// ---------- konten VO: footage + audio voice-over terpisah ----------
+const VID_RE = /\.(mp4|mov|mkv|m4v|webm)$/i, AUD_RE = /\.(mp3|wav|m4a|aac|flac|ogg|opus)$/i;
+// folder footage yang berisi satu file audio → dianggap VO otomatis
+export function autoAudioInFolder(p) {
+  const s = String(p || "").trim().replace(/^["']|["']$/g, "");
+  try { if (fs.statSync(s).isDirectory()) { const a = fs.readdirSync(s).filter((f) => AUD_RE.test(f)).sort(); if (a.length) return path.join(s, a[0]); } } catch {}
+  return null;
+}
+// Gabung semua klip footage (urut nama file) → 1080x1920 30fps, diulang kalau lebih pendek dari VO, lalu pasang audio VO.
+export async function buildVoSource({ videoPath, audioPath, dir, log = () => {} }) {
+  const vp = path.resolve(String(videoPath).trim().replace(/^["']|["']$/g, "")), ap = path.resolve(String(audioPath).trim().replace(/^["']|["']$/g, ""));
+  if (!fs.existsSync(ap)) throw new Error(`File audio VO tidak ditemukan: ${ap}`);
+  const clips = fs.statSync(vp).isDirectory() ? fs.readdirSync(vp).filter((f) => VID_RE.test(f)).sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).map((f) => path.join(vp, f)) : [vp];
+  if (!clips.length) throw new Error(`Tidak ada file video footage di: ${vp}`);
+  const out = path.join(dir, "_vo_source.mkv"), foot = path.join(dir, "_footage.mp4");
+  const key = JSON.stringify([clips.map((c) => [c, fs.statSync(c).mtimeMs]), ap, fs.statSync(ap).mtimeMs]);
+  const keyF = path.join(dir, "_vo_source.key");
+  if (fs.existsSync(out) && fs.existsSync(keyF) && fs.readFileSync(keyF, "utf8") === key) return out;
+  log(`Editing: konten VO — menggabungkan ${clips.length} klip footage + audio VO (${path.basename(ap)})…`);
+  const norm = clips.map((_, i) => `[${i}:v]fps=30,scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:1920,setsar=1,format=yuv420p[c${i}];`).join("");
+  fs.writeFileSync(path.join(dir, "_foot.txt"), norm + clips.map((_, i) => `[c${i}]`).join("") + `concat=n=${clips.length}:v=1:a=0[v]`);
+  await ff(["-y", ...clips.flatMap((c) => ["-i", c]), "-/filter_complex", "_foot.txt", "-map", "[v]", "-an", ...vEnc(14), "-g", "30", "_footage.mp4"], { cwd: dir });
+  // footage diulang sampai sepanjang VO; suara diambil dari file VO (stereo 48 kHz)
+  await ff(["-y", "-stream_loop", "-1", "-i", "_footage.mp4", "-i", ap, "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "pcm_s16le", "-ar", "48000", "-ac", "2", "-shortest", "_vo_source.mkv"], { cwd: dir });
+  fs.writeFileSync(keyF, key); fs.rmSync(foot, { force: true }); fs.rmSync(path.join(dir, "_foot.txt"), { force: true });
+  return out;
+}
+
 export function resolveVideoPath(p) {
   const s = String(p || "").trim().replace(/^["']|["']$/g, "");
   if (fs.existsSync(s) && fs.statSync(s).isDirectory()) {
@@ -370,7 +401,7 @@ export async function editVideo({ ctx, src }) {
   // 4) rencana grafis (teks 3D + kartu) dari transkrip
   let g = { behind: [], cards: [], illus: [] };
   const isAi = !!ctx.prev.take?.ai_video;
-  const behindOn = cfg.behind_text && rev.behind_text !== false && !isAi; // video AI tanpa orang → teks 3D di belakang kepala tidak dipakai
+  const behindOn = cfg.behind_text && rev.behind_text !== false && !isAi && !ctx.voMode; // video AI tanpa orang → teks 3D di belakang kepala tidak dipakai
   const subPref = String(cfg.style_preset || "").startsWith("sub:") ? cfg.style_preset : null;
   const autoPreset = !fromGuide && ((cfg.style_preset || "auto") === "auto" || !!subPref) && !rev.style?.preset;
   if (cine && tx?.words?.length) {

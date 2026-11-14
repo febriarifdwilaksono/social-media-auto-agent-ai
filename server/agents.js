@@ -1,7 +1,7 @@
 // Isi otak tiap agen. Setiap agen menerima konteks proyek dan mengembalikan objek hasil (disimpan sebagai versi).
 import { completeJSON, complete } from "./ai.js";
-import { all } from "./db.js";
-import { editVideo, finalToRaw, baseSegments } from "./editor.js";
+import { all, log } from "./db.js";
+import { editVideo, finalToRaw, baseSegments, buildVoSource, autoAudioInFolder } from "./editor.js";
 import { makeAiVideo } from "./aivideo.js";
 import { classicPresets, PRESETS, SUB_STYLES, KINETIC, GRADES, CAMERAS, MOTIONS, FONTS, ICON_LIST } from "./styles.js";
 import fsR from "node:fs";
@@ -214,8 +214,11 @@ async function take(ctx) {
 
 // ---------- Agen 3 · Editing ----------
 async function editing(ctx) {
-  const src = ctx.prev.take?.video_path;
+  let src = ctx.prev.take?.video_path;
   if (!src) throw new Error("Belum ada video mentah di tahap Take.");
+  // Konten VO: footage (file / folder banyak klip) + audio voice-over terpisah → digabung jadi satu sumber dulu
+  const vo = ctx.prev.take?.audio_path || autoAudioInFolder(src);
+  if (vo) { src = await buildVoSource({ videoPath: src, audioPath: vo, dir: runDirR(ctx.project, ctx.run), log: (m) => log(ctx.project.id, ctx.run.id, "info", m) }); ctx.voMode = true; }
   ctx.revision = ctx.previous && ctx.feedback ? await parseRevision(ctx) : ctx.previous?._revisi || null;
   if (ctx.cfg.edit_source === "guidebook") {
     const gbk = ctx.prev.naskah?.guidebook;

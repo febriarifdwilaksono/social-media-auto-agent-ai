@@ -172,7 +172,7 @@ on("POST", "/api/import-google-clipboard", async () => {
 on("POST", "/api/import-meta-clipboard", async () => {
   const { execFileSync } = await import("node:child_process");
   const clip = execFileSync("powershell.exe", ["-NoProfile", "-Command", "Get-Clipboard -Raw"], { encoding: "utf8", windowsHide: true }).trim();
-  const m = clip.match(/[a-f0-9]{32}/i);
+  const m = clip.match(/\b[a-f0-9]{32}\b/i);
   if (!m) throw new Error("Clipboard tidak berisi App secret Meta (32 karakter huruf a-f dan angka). Klik Tampilkan di Pengaturan aplikasi → Dasar, blok secret-nya, Ctrl+C, lalu coba lagi.");
   const id = getSettings().meta_app_id;
   const r = await fetch(`https://graph.facebook.com/oauth/access_token?client_id=${id}&client_secret=${m[0]}&grant_type=client_credentials`);
@@ -298,7 +298,7 @@ on("GET", "/api/runs/:id", (_, q, { id }) => {
   return { run: r, outputs, logs };
 });
 on("POST", "/api/runs/:id/approve", (b, q, { id }) => engine.approve(Number(id), b.content).then(() => ({ ok: true })));
-on("POST", "/api/runs/:id/video", (b, q, { id }) => engine.changeTakeVideo(Number(id), b.path));
+on("POST", "/api/runs/:id/video", (b, q, { id }) => engine.changeTakeVideo(Number(id), b.path, b.audio));
 on("POST", "/api/runs/:id/manual", (b, q, { id }) => engine.submitManual(Number(id), b.content).then(() => ({ ok: true })));
 on("POST", "/api/runs/:id/regenerate", (b, q, { id }) => { engine.regenerate(Number(id), b.stage, b.feedback || ""); return { ok: true }; });
 on("POST", "/api/runs/:id/action", (b, q, { id }) => { engine.setRunStatus(Number(id), b.action); return { ok: true }; });

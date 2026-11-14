@@ -795,9 +795,9 @@ function videoPathCard(r, c) {
   document.querySelector("#vidPathBox")?.remove();
   const box = document.createElement("div"); box.className = "card subref"; box.id = "vidPathBox";
   box.innerHTML = `<h3 style="margin:0 0 6px">Ganti file video</h3><p class="small muted">Salah path / mau pakai rekaman lain? Tempel path baru (klik kanan file → Copy as path). Editing langsung diulang, tahap lain tidak perlu diulang.</p>
-    <div class="row"><input id="vpNew" style="flex:1" value="${esc(c.video_path || "")}"><button class="btn go small" id="vpSave">Simpan & edit ulang</button></div>`;
+    <div class="field"><label>Video / folder footage</label><input id="vpNew" value="${esc(c.video_path || "")}"></div><div class="field"><label>Audio VO (opsional, untuk konten voice-over)</label><input id="vpAud" placeholder="kosongkan kalau suara dari video" value="${esc(c.audio_path || "")}"></div><button class="btn go small" id="vpSave">Simpan & edit ulang</button>`;
   $("#rOut").after(box);
-  $("#vpSave").onclick = guard(async () => { const x = await post(`/api/runs/${r.id}/video`, { path: $("#vpNew").value }); toast(x.rerun ? "Path diganti — editing diulang" : "Path video diganti"); openRun.view = null; openRun(r.id); });
+  $("#vpSave").onclick = guard(async () => { const x = await post(`/api/runs/${r.id}/video`, { path: $("#vpNew").value, audio: $("#vpAud").value }); toast(x.rerun ? "Path diganti — editing diulang" : "Path video diganti"); openRun.view = null; openRun(r.id); });
 }
 
 // Subtitle acuan: SRT dari video (bertimestamp) + naskah asli → tahu mana baris yang salah/diulang, dipotong
@@ -862,7 +862,8 @@ function manualForm(r, stage, latest) {
                   <div class="field"><label>Hook (3 detik pertama)</label><input id="m_c" value="${esc(c.ideas?.[c.pilihan ?? 0]?.hooks?.[0]?.teks || "")}"></div>`,
     naskah: () => `<div class="field"><label>Judul</label><input id="m_a" value="${esc(c.judul || r.topic)}"></div>
                    <div class="field"><label>Naskah (satu kalimat per baris; baris pertama = hook)</label><textarea id="m_b" style="min-height:260px">${esc((c.baris || []).map((b) => b.teks).join("\n"))}</textarea></div>`,
-    take: () => `<div class="field"><label>Path file video rekaman</label><div class="hint">Klik kanan file di File Explorer → "Copy as path", lalu tempel di sini.</div><input id="m_a" placeholder='D:\\rekaman\\video1.mov' value="${esc(c.video_path || "")}"></div>`,
+    take: () => `<div class="field"><label>Path file video rekaman</label><div class="hint">Klik kanan file di File Explorer → "Copy as path", lalu tempel di sini.</div><input id="m_a" placeholder='D:\\rekaman\\video1.mov' value="${esc(c.video_path || "")}"></div>
+      <div class="field"><label>Audio VO (opsional)</label><div class="hint">Untuk konten voice-over: isi file suara (.mp3 / .wav / .m4a). Kolom video di atas boleh satu file footage atau satu FOLDER berisi banyak klip — diurutkan sesuai nama file dan diulang kalau lebih pendek dari VO. Folder footage yang berisi file audio otomatis dianggap VO.</div><input id="m_b" placeholder='D:\\rekaman\\vo.mp3' value="${esc(c.audio_path || "")}"></div>`,
     editing: () => `<div class="field"><label>Path video final (kalau kamu edit sendiri)</label><input id="m_a" value="${esc(c.video_final || "")}"></div><div class="field"><label>Path cover</label><input id="m_b" value="${esc(c.cover || "")}"></div>`,
     seo: () => (META.stages && (Object.keys(c.platform || {}).length ? Object.keys(c.platform) : ["tiktok", "instagram"])).map((pl, i) =>
       `<h3>${pl}</h3><div class="field"><label>Caption</label><textarea data-pl="${pl}" class="m_cap">${esc(c.platform?.[pl]?.caption || "")}</textarea></div><div class="field"><label>Hashtag (pisah spasi)</label><input data-pl="${pl}" class="m_tag" value="${esc((c.platform?.[pl]?.hashtag || []).join(" "))}"></div>`).join("") +
@@ -886,7 +887,7 @@ function manualForm(r, stage, latest) {
       const baris = lines.map((t, i) => ({ ...(old[i] || {}), bagian: old[i]?.bagian || (i ? "cerita" : "hook"), teks: t }));
       const words = lines.join(" ").split(/\s+/).filter(Boolean).length;
       content = { ...c, judul: v("#m_a"), hook: lines[0] || "", baris, teleprompter: lines.join("\n"), jumlah_kata: words };
-    } else if (stage === "take") { if (!v("#m_a")) throw new Error("Isi path video"); content = { video_path: v("#m_a").replace(/^"|"$/g, "") }; }
+    } else if (stage === "take") { if (!v("#m_a")) throw new Error("Isi path video"); content = { video_path: v("#m_a").replace(/^"|"$/g, "") }; const au = String(v("#m_b") || "").replace(/^"|"$/g, "").trim(); if (au) content.audio_path = au; }
     else if (stage === "editing") content = { ...c, video_final: v("#m_a").replace(/^"|"$/g, ""), cover: v("#m_b").replace(/^"|"$/g, "") };
     else if (stage === "seo") {
       const platform = {};
@@ -1082,7 +1083,7 @@ function viewGuide() {
   route();
   setInterval(async () => {
     await refreshStatus();
-    if (openRunId && !$("#modal").classList.contains("hidden") && !document.querySelector("#m_ok, #rg_ok, #rvOk") && !["srText", "srFile", "srNaskah", "vpNew"].includes(document.activeElement?.id) && !["#srText", "#srNaskah"].some((q) => $(q) && $(q).value !== ($(q).defaultValue || ""))) openRun(openRunId).catch(() => {});
+    if (openRunId && !$("#modal").classList.contains("hidden") && !document.querySelector("#m_ok, #rg_ok, #rvOk") && !["srText", "srFile", "srNaskah", "vpNew", "vpAud", "m_a", "m_b"].includes(document.activeElement?.id) && !["#srText", "#srNaskah"].some((q) => $(q) && $(q).value !== ($(q).defaultValue || ""))) openRun(openRunId).catch(() => {});
     else if ($("#modal").classList.contains("hidden") && /^#\/(inbox|p\/\d+(\/konten)?$)|^$/.test(location.hash || "")) route();
   }, 4000);
 })();

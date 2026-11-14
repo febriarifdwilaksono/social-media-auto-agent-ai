@@ -2,7 +2,7 @@
 import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
-import { exec } from "node:child_process";
+import { execFile } from "node:child_process";
 import { all, get, run, getSettings, setSettings, ROOT } from "./db.js";
 import { STAGES, PLATFORMS, defaultConfig, defaultSchedule, mergeConfig } from "./stages.js";
 import * as engine from "./engine.js";
@@ -224,16 +224,16 @@ on("POST", "/api/posts/:id", (b, q, { id }) => {
   else if (b.action === "caption") run("UPDATE posts SET caption=?, title=? WHERE id=?", String(b.caption ?? p.caption), String(b.title ?? p.title).slice(0, 95), id);
   return { ok: true };
 });
-on("POST", "/api/open-music", () => { const d = musicDir(); exec(`explorer "${d}"`); return { ok: true, dir: d }; });
+on("POST", "/api/open-music", () => { const d = musicDir(); openInExplorer(d); return { ok: true, dir: d }; });
 on("GET", "/api/apps-script", () => ({ code: APPS_SCRIPT }));
 on("POST", "/api/test-sheets", async () => ({ ok: await pushSheet({ sheet: "Tes", header: ["Waktu", "Pesan"], rows: [[new Date().toLocaleString("id-ID"), "Social Media Auto Agent Ai tersambung"]] }) }));
-on("POST", "/api/open-inbox", (b) => { const p = get("SELECT * FROM projects WHERE id=?", b.project_id); const d = inboxDir(p); exec(`explorer "${d}"`); return { ok: true, dir: d }; });
+on("POST", "/api/open-inbox", (b) => { const p = get("SELECT * FROM projects WHERE id=?", b.project_id); const d = inboxDir(p); openInExplorer(d); return { ok: true, dir: d }; });
 on("GET", "/api/projects/:id/inbox", (_, q, { id }) => ({ dir: inboxDir(get("SELECT * FROM projects WHERE id=?", id)) }));
 on("POST", "/api/open-folder", (b) => {
   const p = b.project_id ? get("SELECT * FROM projects WHERE id=?", b.project_id) : null;
   const dir = p ? projectDir(p) : getSettings().export_dir;
   fs.mkdirSync(dir, { recursive: true });
-  exec(`explorer "${dir}"`); return { ok: true, dir };
+  openInExplorer(dir); return { ok: true, dir };
 });
 
 // --- proyek ---
@@ -325,6 +325,25 @@ on("GET", "/api/file", (_, q, __, res, req) => {
   return undefined;
 });
 
+// Penjaga API lokal: hanya dashboard ini sendiri (same-origin) atau program lokal (tanpa header browser) yang boleh memanggil /api.
+// Mencegah website lain yang sedang dibuka di browser mengirim perintah ke localhost (CSRF / DNS rebinding).
+const LOCAL_HOST = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i;
+const LOCAL_ORIGIN = /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i;
+function apiGuard(req, pathname) {
+  if (!LOCAL_HOST.test(req.headers.host || "")) return "host ditolak";
+  if (pathname === "/api/receive-ai-key") return null; // origin penyedia dicek di handler-nya sendiri
+  const site = req.headers["sec-fetch-site"];
+  if (site && site !== "same-origin" && site !== "none") return "permintaan lintas situs ditolak";
+  const origin = req.headers.origin;
+  if (origin && !LOCAL_ORIGIN.test(origin)) return "origin ditolak";
+  if (req.method !== "GET" && req.method !== "HEAD") {
+    const ct = String(req.headers["content-type"] || "");
+    if (ct && !/^application\/json\b/i.test(ct)) return "content-type harus application/json";
+  }
+  return null;
+}
+function openInExplorer(dir) { execFile("explorer.exe", [String(dir)], { windowsHide: true }, () => {}); }
+
 async function body(req) {
   const chunks = []; for await (const c of req) chunks.push(c);
   const s = Buffer.concat(chunks).toString();
@@ -338,6 +357,8 @@ const server = http.createServer(async (req, res) => {
     return res.end();
   }
   if (url.pathname.startsWith("/api/")) {
+    const deny = apiGuard(req, url.pathname);
+    if (deny) { res.writeHead(403, { "content-type": "application/json" }); return res.end(JSON.stringify({ error: deny })); }
     const r = routes.find((r) => r.method === req.method && r.re.test(url.pathname));
     if (!r) { res.writeHead(404); return res.end("{}"); }
     try {

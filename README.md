@@ -3,11 +3,31 @@
 Mesin konten sosmed multi-agen yang jalan di laptop sendiri (local-first). Bisa menangani banyak proyek, banyak akun, dan tiap tahap bisa diatur Full AI, AI + cek kamu, atau Manual.
 
 ## Install (pembeli)
-Yang dibutuhkan (Windows 10/11):
-- **Node.js 22.5+** — https://nodejs.org
-- **Git** — https://git-scm.com (dipakai untuk install & update otomatis)
-- **ffmpeg** — `winget install Gyan.FFmpeg` (untuk editing video)
-- Opsional: **Ollama** untuk AI lokal gratis, atau API key OpenAI / Claude
+Sistem: Windows 10/11 64-bit, RAM minimal 8 GB (disarankan 16 GB), ruang kosong ±10 GB (model subtitle ±1–3 GB + hasil video), internet untuk upload & AI cloud.
+
+### Wajib dipasang
+| Aplikasi | Untuk apa | Cara pasang (Command Prompt / PowerShell) |
+|---|---|---|
+| **Node.js 22.5+** (LTS) | Menjalankan aplikasi & database bawaan | `winget install OpenJS.NodeJS.LTS` atau https://nodejs.org |
+| **Git** | Install via clone & update otomatis | `winget install Git.Git` atau https://git-scm.com |
+| **ffmpeg** | Semua editing video, subtitle, cover, konten VO | `winget install Gyan.FFmpeg` (tutup & buka lagi Command Prompt setelahnya) |
+
+Cek semuanya terpasang: `node -v` (harus v22.5 ke atas), `git --version`, `ffmpeg -version`.
+
+### Pilih minimal satu mesin AI
+| Pilihan | Keterangan |
+|---|---|
+| **Claude (Anthropic)** — disarankan | API key dari https://console.anthropic.com → isi di Pengaturan |
+| **OpenAI (ChatGPT)** | API key dari https://platform.openai.com → isi di Pengaturan |
+| **Ollama** (lokal, gratis) | `winget install Ollama.Ollama`, lalu `ollama pull qwen3:4b` (model bawaan). Aplikasi Ollama harus menyala. Kualitas tulisan terbatas. |
+
+### Opsional
+- **Kartu grafis AMD** — encode video otomatis pakai GPU (h264_amf) kalau terdeteksi; tanpa GPU tetap jalan pakai CPU (lebih lambat).
+- **Google Drive for Desktop** — kalau ingin folder hasil / folder pantauan video tersinkron ke Drive.
+- **Akun developer platform** untuk upload otomatis: Google Cloud (YouTube), Meta (Instagram/Facebook), TikTok — lihat bagian *Upload otomatis*.
+- **Bot Telegram / WhatsApp (CallMeBot atau WhatsApp Cloud API)** untuk notifikasi.
+
+Komponen Node (`@huggingface/transformers` untuk Whisper & matte MODNet, `mammoth`, `unpdf`) terpasang otomatis oleh `start.bat` saat pertama dijalankan. Model Whisper diunduh otomatis saat video pertama diedit.
 
 Langkah:
 1. Buka Command Prompt di folder tujuan, lalu: `git clone <link repo yang diberikan penjual> "Social Media Auto Agent Ai"`
